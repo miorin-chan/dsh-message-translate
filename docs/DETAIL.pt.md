@@ -1,12 +1,11 @@
 Passe o ponteiro sobre uma mensagem anterior ou use a linha de ações abaixo da última
 resposta e clique no ícone de tradução.
-O cartão abaixo da mensagem mostra o idioma detectado e a tradução; o botão de fechar o oculta.
+O cartão abaixo da mensagem transmite a tradução em Markdown preservando blocos de código, tabelas, listas e fórmulas.
 
-O ícone aparece em mensagens finalizadas que contêm texto.
-Uma resposta em streaming o recebe quando termina.
+No modo **Automático**, as mensagens são traduzidas para o idioma da interface ou alternam
+automaticamente quando já estão nele (chinês ↔ inglês; outros idiomas → inglês).
+No cabeçalho do cartão você pode trocar o idioma, copiar ou retraduzir, e acima escolher o modelo e o idioma padrão.
 
-A tradução é solicitada no navegador diretamente a `translate.googleapis.com`.
-Ao clicar, o texto dessa mensagem é enviado ao Google; nada é enviado antes.
-A tradução aparece como texto simples, portanto a formatação Markdown permanece como símbolos literais.
+Nada é enviado antes do clique; ao clicar, apenas o texto dessa mensagem vai para o modelo DSH selecionado.
 
 [Instalação e limites](https://github.com/miorin-chan/dsh-message-translate#readme)

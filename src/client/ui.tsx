@@ -1,33 +1,43 @@
 /**
  * Client UI: one Translate icon in each message's native action row and an
- * inline translation card directly below that row.
- *
- * The user-row icon has no extension slot of its own, so the seat component
- * anchors a hidden marker in `conversation.chat.user.before`, finds the durable
- * Chat node through `data-chat-node-key`, and portals the icon into the native
- * action row after Copy. The assistant row exposes `conversation.chat.assistant-actions`,
- * where the icon renders inline. Both paths place the card in a host element
- * created after the row, so the result stays under the message instead of
- * inside the icon strip.
+ * inline Markdown translation card directly below that row.
  *
  * DSH-internal shape (verified against 0.2.2-rc.5):
  * - `[data-chat-node-key]` wraps one Chat node and owns the user action row.
  * - The user action row is `[data-clock="start"]`; its first direct button is Copy.
- * - The assistant action row is likewise `[data-clock="end"]`.
+ * - The assistant action row is `[data-clock="end"]`.
  * Missing markers leave the page as shipped instead of throwing.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button,
+  IconCheckOutlineRegular,
+  IconChevronDownOutlineRegular,
+  IconCloseOutlineRegular,
+  IconCopyOutlineRegular,
+  IconRefreshOutlineRegular,
+  MarkdownText,
+  Menu,
+  StateDot,
+  TextShimmer,
+  Tooltip,
+  useClipboardCopy,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MarkdownLabels, MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ChatConversationViewNode, ChatNode, ChatSnapshot } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { MessageId } from '@deepseek-ai/dsh-llm'
 import {
-  extractAssistantText, extractUserText, sameLanguage, translateText,
-} from '../lib/translate.js'
-import type { TranslationFailure } from '../lib/translate.js'
+  TARGET_LANGUAGES,
+  extractAssistantText,
+  extractUserText,
+  resolveTargetLanguage,
+} from '../lib/protocol.js'
+import type { TranslateConfig, TranslationFailure, TranslationMeta } from '../lib/protocol.js'
+import { fetchAvailableModels, streamTranslation } from './api.js'
 import type { LabelKey, namespace } from './labels.js'
 
 /** Shared visual constants; theme tokens keep the plugin inside the host skin. */
@@ -64,14 +74,29 @@ export const STYLES = `
   }
 }
 .dshmt-action:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
+}
+.dshmt-host {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.dshmt-host-user {
+  display: flex;
+  justify-content: flex-end;
+}
+.dshmt-host-user > .dshmt-card {
+  width: fit-content;
+  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.82), 100%);
 }
 .dshmt-card {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   margin: 2px 0 4px;
   padding: 10px 12px;
   border: .5px solid var(--dsw-alias-border-l2);
@@ -82,18 +107,6 @@ export const STYLES = `
   font-size: var(--dsh-content-font-size-secondary, 13px);
   line-height: 1.6;
 }
-.dshmt-host {
-  box-sizing: border-box;
-  width: 100%;
-}
-.dshmt-host-user {
-  display: flex;
-  justify-content: flex-end;
-}
-.dshmt-host-user > .dshmt-card {
-  width: fit-content;
-  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);
-}
 .dshmt-head {
   display: flex;
   align-items: center;
@@ -103,51 +116,98 @@ export const STYLES = `
   font-size: 12px;
   line-height: 16px;
 }
-.dshmt-brand {
-  flex: none;
+.dshmt-lang-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin: -3px 0 -3px -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
   font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.dshmt-langs {
+@media (hover: hover) {
+  .dshmt-lang-btn:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+.dshmt-lang-btn:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+.dshmt-lang-btn svg {
+  width: 12px;
+  height: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dshmt-model {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11.5px;
 }
-.dshmt-close {
+.dshmt-head-actions {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: -4px -6px -4px 0;
+}
+.dshmt-icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin: -4px -6px -4px 0;
   padding: 0;
   border: 0;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
-  color: inherit;
+  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
 }
-.dshmt-close:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-  color: var(--dsw-alias-label-secondary);
+@media (hover: hover) {
+  .dshmt-icon-btn:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
-.dshmt-close:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
+.dshmt-icon-btn:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
 }
-.dshmt-close svg {
+.dshmt-icon-btn svg {
   width: 14px;
   height: 14px;
 }
-.dshmt-body {
+.dshmt-loading {
+  color: var(--dsw-alias-label-secondary);
+}
+.dshmt-markdown {
+  min-width: 0;
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
-.dshmt-card[data-state='loading'] .dshmt-body {
-  color: var(--dsw-alias-label-secondary);
+.dshmt-markdown > :first-child {
+  margin-top: 0;
+}
+.dshmt-markdown > :last-child {
+  margin-bottom: 0;
+}
+.dshmt-markdown pre,
+.dshmt-markdown .tableScroll {
+  max-width: 100%;
+  overflow-x: auto;
 }
 .dshmt-error {
   display: flex;
@@ -161,98 +221,62 @@ export const STYLES = `
   flex: 1;
   align-items: flex-start;
   gap: 8px;
-  min-width: 0;
+  min-width: 160px;
 }
 .dshmt-dot {
   flex: none;
   margin-top: 5px;
 }
+.dshmt-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 `
 
-/** Locale id and its Google target language, plus the host label to show. */
 export interface TranslationSettings {
   readonly active: string
-  readonly target: string
-  readonly label: string
+  readonly config: TranslateConfig
 }
 
-/** Business face injected by `apply`. */
 export interface TranslationInjected {
-  readonly translationTarget: () => TranslationSettings
+  readonly activeLocale: () => string
+  readonly subscribeConfig: (listener: () => void) => () => void
+  readonly getConfig: () => TranslateConfig
 }
 
 type Locale = PropsLocale<typeof namespace>
 
 type TranslationStatus =
   | { readonly kind: 'idle' }
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'done'; readonly text: string; readonly detected?: string }
-  | { readonly kind: 'error'; readonly reason: TranslationFailure }
+  | { readonly kind: 'loading'; readonly target: string; readonly meta?: TranslationMeta }
+  | { readonly kind: 'streaming'; readonly target: string; readonly text: string; readonly meta?: TranslationMeta }
+  | { readonly kind: 'done'; readonly target: string; readonly text: string; readonly meta?: TranslationMeta }
+  | { readonly kind: 'error'; readonly target: string; readonly reason: TranslationFailure; readonly partialText?: string; readonly meta?: TranslationMeta }
+
+interface CachedTranslation {
+  readonly text: string
+  readonly meta?: TranslationMeta
+}
 
 interface TranslationControl {
   readonly open: boolean
+  readonly target: string
   readonly status: TranslationStatus
   readonly toggle: () => void
+  readonly selectTarget: (target: string) => void
+  readonly retranslate: () => void
   readonly retry: () => void
   readonly close: () => void
 }
 
-/** Request lifecycle shared by the inline and portaled seats. */
-function useTranslation(text: string, settings: TranslationSettings): TranslationControl {
-  const [open, setOpen] = useState(false)
-  const [status, setStatus] = useState<TranslationStatus>({ kind: 'idle' })
-  const abortRef = useRef<AbortController | null>(null)
-  const targetRef = useRef(settings.target)
-  const textRef = useRef(text)
-
-  useEffect(() => () => { abortRef.current?.abort() }, [])
-
-  // A locale switch or message text update retires the old result instead of relabeling it.
-  useEffect(() => {
-    if (targetRef.current === settings.target && textRef.current === text) return
-    targetRef.current = settings.target
-    textRef.current = text
-    abortRef.current?.abort()
-    setStatus({ kind: 'idle' })
-    setOpen(false)
-  }, [settings.target, text])
-
-  const run = (): void => {
-    abortRef.current?.abort()
-    const controller = new AbortController()
-    abortRef.current = controller
-    setStatus({ kind: 'loading' })
-    void translateText(text, settings.target, { signal: controller.signal }).then((result) => {
-      if (controller.signal.aborted) return
-      if (result.ok) {
-        setStatus(result.detected === undefined
-          ? { kind: 'done', text: result.text }
-          : { kind: 'done', text: result.text, detected: result.detected })
-      } else {
-        setStatus({ kind: 'error', reason: result.reason })
-      }
-    })
-  }
-
-  const toggle = (): void => {
-    if (open) {
-      setOpen(false)
-      return
-    }
-    setOpen(true)
-    if (status.kind !== 'done' && status.kind !== 'loading') run()
-  }
-
-  return {
-    open,
-    status,
-    toggle,
-    retry: run,
-    close: () => { setOpen(false) },
-  }
-}
-
-/** Display name for a Google language code, in the active host language. */
+/** Display name for a BCP 47 language code in the active host UI locale. */
 function languageName(code: string | undefined, locale: string): string | undefined {
   if (code === undefined || code === '') return undefined
   try {
@@ -263,9 +287,182 @@ function languageName(code: string | undefined, locale: string): string | undefi
 }
 
 function failureText(t: Locale['t'], reason: TranslationFailure): string {
-  if (reason === 'network') return t('failedNetwork')
-  if (reason === 'http') return t('failedHttp')
-  return t('failedOther')
+  switch (reason) {
+    case 'no-model': return t('failedNoModel')
+    case 'auth': return t('failedAuth')
+    case 'quota': return t('failedQuota')
+    case 'rate-limit': return t('failedRateLimit')
+    case 'too-long': return t('failedTooLong')
+    case 'timeout': return t('failedTimeout')
+    case 'network': return t('failedNetwork')
+    case 'provider': return t('failedProvider')
+    case 'empty': return t('failedEmpty')
+    default: return t('failedOther')
+  }
+}
+
+function cacheKeyOf(target: string, model: string): string {
+  return `${target}\0${model}`
+}
+
+/** Request lifecycle, per-target memory cache, and streaming updates for one message. */
+function useTranslation(text: string, settings: TranslationSettings): TranslationControl {
+  const [open, setOpen] = useState(false)
+  const [selectedTarget, setSelectedTarget] = useState<string | undefined>(undefined)
+  const [status, setStatus] = useState<TranslationStatus>({ kind: 'idle' })
+
+  const abortRef = useRef<AbortController | null>(null)
+  const cacheRef = useRef<Map<string, CachedTranslation>>(new Map())
+  const textRef = useRef(text)
+  const localeRef = useRef(settings.active)
+  const targetConfigRef = useRef(settings.config.targetLanguage)
+  const modelConfigRef = useRef(settings.config.model)
+
+  const defaultTarget = useMemo(
+    () => resolveTargetLanguage(text, settings.active, settings.config.targetLanguage),
+    [text, settings.active, settings.config.targetLanguage],
+  )
+  const activeTarget = selectedTarget ?? defaultTarget
+
+  useEffect(() => () => { abortRef.current?.abort() }, [])
+
+  useEffect(() => {
+    const textChanged = textRef.current !== text
+    const localeChanged = localeRef.current !== settings.active
+    const targetConfigChanged = targetConfigRef.current !== settings.config.targetLanguage
+    const modelConfigChanged = modelConfigRef.current !== settings.config.model
+
+    if (!textChanged && !localeChanged && !targetConfigChanged && !modelConfigChanged) return
+
+    textRef.current = text
+    localeRef.current = settings.active
+    targetConfigRef.current = settings.config.targetLanguage
+    modelConfigRef.current = settings.config.model
+
+    abortRef.current?.abort()
+    if (textChanged || modelConfigChanged) cacheRef.current.clear()
+    setSelectedTarget(undefined)
+    setStatus({ kind: 'idle' })
+    setOpen(false)
+  }, [text, settings.active, settings.config.targetLanguage, settings.config.model])
+
+  const run = (target: string, bypassCache: boolean): void => {
+    const key = cacheKeyOf(target, settings.config.model)
+    if (!bypassCache) {
+      const cached = cacheRef.current.get(key)
+      if (cached !== undefined) {
+        abortRef.current?.abort()
+        setStatus({
+          kind: 'done',
+          target,
+          text: cached.text,
+          ...(cached.meta === undefined ? {} : { meta: cached.meta }),
+        })
+        return
+      }
+    }
+
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    let latestMeta: TranslationMeta | undefined
+    setStatus({ kind: 'loading', target })
+
+    void streamTranslation({
+      text,
+      target,
+      model: settings.config.model,
+      signal: controller.signal,
+      onMeta(meta) {
+        if (controller.signal.aborted) return
+        latestMeta = meta
+        setStatus(current => (
+          current.kind === 'loading' || current.kind === 'streaming'
+            ? { ...current, meta }
+            : current
+        ))
+      },
+      onDelta(_delta, accumulated) {
+        if (controller.signal.aborted) return
+        setStatus({
+          kind: 'streaming',
+          target,
+          text: accumulated,
+          ...(latestMeta === undefined ? {} : { meta: latestMeta }),
+        })
+      },
+    }).then((result) => {
+      if (controller.signal.aborted) return
+      if (result.ok) {
+        const meta = result.meta ?? latestMeta
+        cacheRef.current.set(key, {
+          text: result.text,
+          ...(meta === undefined ? {} : { meta }),
+        })
+        setStatus({
+          kind: 'done',
+          target,
+          text: result.text,
+          ...(meta === undefined ? {} : { meta }),
+        })
+      } else if (result.reason !== 'aborted') {
+        const meta = result.meta ?? latestMeta
+        setStatus({
+          kind: 'error',
+          target,
+          reason: result.reason,
+          ...(result.partialText === undefined ? {} : { partialText: result.partialText }),
+          ...(meta === undefined ? {} : { meta }),
+        })
+      }
+    })
+  }
+
+  const close = (): void => {
+    abortRef.current?.abort()
+    setStatus(current => (
+      current.kind === 'loading' || current.kind === 'streaming' ? { kind: 'idle' } : current
+    ))
+    setOpen(false)
+  }
+
+  const toggle = (): void => {
+    if (open) {
+      close()
+      return
+    }
+    setOpen(true)
+    if (status.kind !== 'done' && status.kind !== 'loading' && status.kind !== 'streaming') {
+      run(activeTarget, false)
+    }
+  }
+
+  const selectTarget = (nextTarget: string): void => {
+    setSelectedTarget(nextTarget)
+    setOpen(true)
+    run(nextTarget, false)
+  }
+
+  const retranslate = (): void => {
+    setOpen(true)
+    run(activeTarget, true)
+  }
+
+  const retry = (): void => {
+    setOpen(true)
+    run(activeTarget, true)
+  }
+
+  return {
+    open,
+    target: activeTarget,
+    status,
+    toggle,
+    selectTarget,
+    retranslate,
+    retry,
+    close,
+  }
 }
 
 function TranslateGlyph(): ReactNode {
@@ -277,14 +474,6 @@ function TranslateGlyph(): ReactNode {
       <path d="M3.6 5.1C4.5 7 6.1 8.5 8.2 9.5" />
       <path d="M8.75 14.25L11.5 7.25L14.25 14.25" />
       <path d="M9.6 12.1H13.4" />
-    </svg>
-  )
-}
-
-function CloseGlyph(): ReactNode {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-      <path d="M4 4l8 8M12 4l-8 8" />
     </svg>
   )
 }
@@ -319,47 +508,175 @@ function TranslateButton({ t, open, busy, clock, cardId, buttonRef, onClick }: {
   )
 }
 
-function TranslationCard({ t, id, status, settings, onClose, onRetry }: {
+function TranslationCard({
+  t,
+  id,
+  target,
+  status,
+  activeLocale,
+  onSelectTarget,
+  onRetranslate,
+  onClose,
+  onRetry,
+}: {
   readonly t: Locale['t']
   readonly id: string
+  readonly target: string
   readonly status: TranslationStatus
-  readonly settings: TranslationSettings
+  readonly activeLocale: string
+  readonly onSelectTarget: (target: string) => void
+  readonly onRetranslate: () => void
   readonly onClose: () => void
   readonly onRetry: () => void
 }): ReactNode {
-  const same = status.kind === 'done'
-    && status.detected !== undefined
-    && sameLanguage(status.detected, settings.target)
-  const detected = status.kind === 'done' && !same
-    ? languageName(status.detected, settings.active)
-    : undefined
-  const languages = detected === undefined
-    ? (status.kind === 'done' && same ? settings.label : t('toTarget', { language: settings.label }))
-    : t('sourceToTarget', { source: detected, target: settings.label })
-  const body = status.kind === 'done'
-    ? (same ? t('alreadyIn', { language: settings.label }) : status.text)
-    : t('translating')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const copyText = status.kind === 'done' ? status.text : ''
+  const { copied, onCopy } = useClipboardCopy(copyText)
+
+  // Stable reference per locale revision keeps MarkdownText's incremental streaming cache intact.
+  const mdLabels = useMemo<MarkdownLabels>(() => ({
+    code: {
+      copyLabel: t('codeCopy'),
+      copiedLabel: t('codeCopied'),
+      toolbarLabels: {
+        codeLabel: t('codeBlockTitle'),
+        wrapLabel: t('codeWrap'),
+        unwrapLabel: t('codeUnwrap'),
+      },
+    },
+    footnotes: t('footnotes'),
+  }), [t])
+
+  const targetLabel = languageName(target, activeLocale) ?? target
+  const languageItems = useMemo<MenuEntry[]>(() => {
+    const known = new Set<string>()
+    const entries: MenuEntry[] = TARGET_LANGUAGES.map((lang) => {
+      known.add(lang.code)
+      return { id: lang.code, label: languageName(lang.code, activeLocale) ?? lang.autonym }
+    })
+    if (!known.has(target)) {
+      entries.unshift({ id: target, label: targetLabel })
+    }
+    return entries
+  }, [activeLocale, target, targetLabel])
+
+  const modelName = status.kind !== 'idle' && 'meta' in status ? status.meta?.modelName : undefined
+  const bodyText = status.kind === 'streaming' || status.kind === 'done'
+    ? status.text
+    : status.kind === 'error'
+      ? (status.partialText ?? '')
+      : ''
+  const isWaiting = status.kind === 'loading'
+  const isStreaming = status.kind === 'streaming'
+  const isDone = status.kind === 'done'
+  const statusAnnouncement = isWaiting
+    ? t('translating')
+    : isDone
+      ? t('toTarget', { language: targetLabel })
+      : ''
+
   return (
     <div className="dshmt-card" id={id} data-state={status.kind} data-dshmt-card="">
       <div className="dshmt-head">
-        <span className="dshmt-brand">{t('google')}</span>
-        <span className="dshmt-langs" title={languages}>{languages}</span>
-        <Tooltip label={t('close')} side="bottom" align="end">
-          <button type="button" className="dshmt-close" aria-label={t('close')} onClick={onClose}>
-            <CloseGlyph />
-          </button>
-        </Tooltip>
+        <Menu
+          open={menuOpen}
+          onClose={() => { setMenuOpen(false) }}
+          portal
+          align="start"
+          compact
+          autoFocus
+          selectedId={target}
+          items={languageItems}
+          onSelect={(next) => {
+            setMenuOpen(false)
+            if (next !== target || status.kind === 'error') onSelectTarget(next)
+          }}
+          anchor={
+            <button
+              type="button"
+              className="dshmt-lang-btn"
+              aria-label={t('targetMenu')}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => { setMenuOpen(prev => !prev) }}
+            >
+              <span>{t('toTarget', { language: targetLabel })}</span>
+              <IconChevronDownOutlineRegular size={12} aria-hidden="true" />
+            </button>
+          }
+        />
+        <span className="dshmt-model" title={modelName}>
+          {modelName ?? ''}
+        </span>
+        <div className="dshmt-head-actions">
+          {isDone && copyText !== '' && (
+            <Tooltip label={copied ? t('copied') : t('copy')} side="bottom" align="end">
+              <button
+                type="button"
+                className="dshmt-icon-btn"
+                aria-label={copied ? t('copied') : t('copy')}
+                onClick={onCopy}
+              >
+                {copied ? <IconCheckOutlineRegular /> : <IconCopyOutlineRegular />}
+              </button>
+            </Tooltip>
+          )}
+          {isDone && (
+            <Tooltip label={t('retranslate')} side="bottom" align="end">
+              <button
+                type="button"
+                className="dshmt-icon-btn"
+                aria-label={t('retranslate')}
+                onClick={onRetranslate}
+              >
+                <IconRefreshOutlineRegular />
+              </button>
+            </Tooltip>
+          )}
+          <Tooltip label={t('close')} side="bottom" align="end">
+            <button
+              type="button"
+              className="dshmt-icon-btn"
+              aria-label={t('close')}
+              onClick={onClose}
+            >
+              <IconCloseOutlineRegular />
+            </button>
+          </Tooltip>
+        </div>
       </div>
-      {status.kind === 'error' ? (
+
+      {statusAnnouncement !== '' && (
+        <span className="dshmt-sr" role="status" aria-live="polite" aria-atomic="true">
+          {statusAnnouncement}
+        </span>
+      )}
+
+      {isWaiting && (
+        <div className="dshmt-loading">
+          <TextShimmer active>{t('translating')}</TextShimmer>
+        </div>
+      )}
+
+      {bodyText !== '' && (
+        <div className="dshmt-markdown">
+          <MarkdownText
+            text={bodyText}
+            streaming={isStreaming}
+            labels={mdLabels}
+            variant="compact"
+          />
+        </div>
+      )}
+
+      {status.kind === 'error' && (
         <div className="dshmt-error">
-          <div className="dshmt-body dshmt-error-msg" role="status" aria-live="polite" aria-atomic="true">
+          <div className="dshmt-error-msg" role="status" aria-live="polite" aria-atomic="true">
             <StateDot state="error" className="dshmt-dot" />
             <span>{failureText(t, status.reason)}</span>
           </div>
           <Button size="sm" variant="outline" onClick={onRetry}>{t('retry')}</Button>
         </div>
-      ) : (
-        <div className="dshmt-body" role="status" aria-live="polite" aria-atomic="true">{body}</div>
       )}
     </div>
   )
@@ -383,12 +700,25 @@ function useCardHost(anchor: () => HTMLElement | null): HTMLElement | null {
   return host
 }
 
-export function AssistantTranslateAction(props: PropsRuntime<'conversation.chat.assistant-actions'> & Locale & TranslationInjected): ReactNode {
-  const { messageId, useChat, t, translationTarget } = props
+function useSettings(
+  activeLocale: () => string,
+  subscribeConfig: (listener: () => void) => () => void,
+  getConfig: () => TranslateConfig,
+): TranslationSettings {
+  const active = activeLocale()
+  const config = useSyncExternalStore(subscribeConfig, getConfig)
+  return useMemo(() => ({ active, config }), [active, config])
+}
+
+export function AssistantTranslateAction(
+  props: PropsRuntime<'conversation.chat.assistant-actions'> & Locale & TranslationInjected,
+): ReactNode {
+  const { messageId, useChat, t, activeLocale, subscribeConfig, getConfig } = props
+  const settings = useSettings(activeLocale, subscribeConfig, getConfig)
   const cachedNodeKey = useRef<string | null>(null)
   const text = useChat(chat => assistantTextOf(chat, messageId, cachedNodeKey))
   if (text === '') return null
-  return <AssistantSeat text={text} settings={translationTarget()} t={t} />
+  return <AssistantSeat text={text} settings={settings} t={t} />
 }
 
 function isAssistantStepNode(node: ChatConversationViewNode): node is ChatNode<'assistant-step'> {
@@ -454,7 +784,7 @@ function AssistantSeat({ text, settings, t }: {
         <TranslateButton
           t={t}
           open={control.open}
-          busy={control.status.kind === 'loading'}
+          busy={control.status.kind === 'loading' || control.status.kind === 'streaming'}
           clock="end"
           cardId={cardId}
           buttonRef={triggerRef}
@@ -462,15 +792,28 @@ function AssistantSeat({ text, settings, t }: {
         />
       </span>
       {control.open && host !== null && createPortal(
-        <TranslationCard t={t} id={cardId} status={control.status} settings={settings} onClose={close} onRetry={retry} />,
+        <TranslationCard
+          t={t}
+          id={cardId}
+          target={control.target}
+          status={control.status}
+          activeLocale={settings.active}
+          onSelectTarget={control.selectTarget}
+          onRetranslate={control.retranslate}
+          onClose={close}
+          onRetry={retry}
+        />,
         host,
       )}
     </>
   )
 }
 
-export function UserTranslateSeat(props: PropsRuntime<'conversation.chat.user.before'> & Locale & TranslationInjected): ReactNode {
-  const { useChat, t, translationTarget } = props
+export function UserTranslateSeat(
+  props: PropsRuntime<'conversation.chat.user.before'> & Locale & TranslationInjected,
+): ReactNode {
+  const { useChat, t, activeLocale, subscribeConfig, getConfig } = props
+  const settings = useSettings(activeLocale, subscribeConfig, getConfig)
   const marker = useRef<HTMLSpanElement>(null)
   const [nodeKey, setNodeKey] = useState<string | null>(null)
 
@@ -485,7 +828,7 @@ export function UserTranslateSeat(props: PropsRuntime<'conversation.chat.user.be
   return (
     <>
       <span hidden ref={marker} />
-      {text !== '' && <UserSeat key={nodeKey} marker={marker} text={text} settings={translationTarget()} t={t} />}
+      {text !== '' && <UserSeat key={nodeKey} marker={marker} text={text} settings={settings} t={t} />}
     </>
   )
 }
@@ -544,7 +887,7 @@ function UserSeat({ marker, text, settings, t }: {
         <TranslateButton
           t={t}
           open={control.open}
-          busy={control.status.kind === 'loading'}
+          busy={control.status.kind === 'loading' || control.status.kind === 'streaming'}
           clock="start"
           cardId={cardId}
           buttonRef={triggerRef}
@@ -553,7 +896,17 @@ function UserSeat({ marker, text, settings, t }: {
         seats.button,
       )}
       {control.open && createPortal(
-        <TranslationCard t={t} id={cardId} status={control.status} settings={settings} onClose={close} onRetry={retry} />,
+        <TranslationCard
+          t={t}
+          id={cardId}
+          target={control.target}
+          status={control.status}
+          activeLocale={settings.active}
+          onSelectTarget={control.selectTarget}
+          onRetranslate={control.retranslate}
+          onClose={close}
+          onRetry={retry}
+        />,
         seats.card,
       )}
     </>
@@ -563,5 +916,7 @@ function UserSeat({ marker, text, settings, t }: {
 /** Test seam for the pure pieces; the bundle's UI is exercised in the real page. */
 export const __test = {
   assistantTextOf,
+  fetchAvailableModels,
   languageName,
+  streamTranslation,
 }

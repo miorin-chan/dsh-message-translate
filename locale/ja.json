@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "メッセージ翻訳",
-    "description": "各メッセージに翻訳ボタンを追加し、クリック時にそのメッセージを Google 翻訳へ送って結果を表示します。",
+    "description": "各メッセージに翻訳ボタンを追加し、DSH に設定済みの LLM を使って Markdown 形式でストリーミング翻訳します。",
     "detail": "docs/DETAIL.ja.md"
   }
 }

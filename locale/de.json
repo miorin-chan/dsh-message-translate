@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Nachrichtenübersetzung",
-    "description": "Fügt jeder Nachricht eine Übersetzen-Schaltfläche hinzu; beim Klick wird die Nachricht an Google Übersetzer gesendet und das Ergebnis angezeigt.",
+    "description": "Fügt jeder Nachricht eine Übersetzen-Schaltfläche hinzu und streamt Markdown-Übersetzungen über das in DSH konfigurierte LLM.",
     "detail": "docs/DETAIL.de.md"
   }
 }

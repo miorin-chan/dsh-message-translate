@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Traduction des messages",
-    "description": "Ajoute un bouton de traduction à chaque message ; le clic envoie le message à Google Traduction et affiche le résultat.",
+    "description": "Ajoute un bouton de traduction sous chaque message et diffuse la traduction en Markdown via le LLM configuré dans DSH.",
     "detail": "docs/DETAIL.fr.md"
   }
 }

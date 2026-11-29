@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Replace the browser-direct Google Translate endpoint
+  with authenticated Host routes (`/api/dsh-message-translate.models` and `/api/dsh-message-translate.stream`) powered
+  by DSH's configured LLM (`ctx.llm`).
+- Stream translations over SSE and render results with DSH's native `MarkdownText` so headings, lists,
+  tables, math formulas, and code blocks remain formatted.
+- Automatically select the route's minimal reasoning effort during `ctx.llm.prepareCall`
+  and support smart bidirectional auto-flipping (`zh ↔ en`, other UI locales → `en`)
+  after stripping code blocks and URLs.
+- Add per-card target language switching (with per-message in-memory cache), copy translation, retranslate,
+  and partial-output preservation on errors.
+- Add a detail-page settings panel (`plugins.bundle.config`) using `@miorin/dsh-plugin-knobs-ui`
+  and volatile plugin `Config` for selecting a translation model and default target language.
+
 ## 0.1.0
 
 - Add a Translate action to the native action row of every user and assistant message.

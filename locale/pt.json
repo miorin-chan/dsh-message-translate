@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Tradução de mensagens",
-    "description": "Adiciona um botão de tradução em cada mensagem; ao clicar, a mensagem é enviada ao Google Tradutor e o resultado aparece.",
+    "description": "Adiciona um botão de tradução em cada mensagem e transmite traduções em Markdown usando o LLM configurado no DSH.",
     "detail": "docs/DETAIL.pt.md"
   }
 }

@@ -2,41 +2,41 @@
  * Browser half of `dsh-message-translate`.
  *
  * Adds one Translate icon to the native action row under every user and
- * assistant message. Clicking it asks the unofficial Google Translate endpoint
- * for a translation into the current DSH interface language and shows the
- * result in an inline card directly below that row. The button's label and the
- * card chrome follow the active interface locale; the translation itself is
- * the target language, not the interface language.
- *
- * The bundle is Client-only: the Host half is inert and the Web module loader
- * activates this file through `dsh.client`. Registering both slots inside one
- * `ctx.effect` means disabling the bundle removes the buttons, the card hosts,
- * the stylesheet, and the locale dictionaries together.
+ * assistant message, streaming Markdown translations through DSH's configured
+ * Host LLM routes, plus a detail-page settings panel under `plugins.bundle.config`.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
-import { targetLanguageOf } from '../lib/translate.js'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { DEFAULT_CONFIG, ENTRY_ID, PACKAGE_NAME } from '../lib/protocol.js'
+import type { TranslateConfig } from '../lib/protocol.js'
 import { labels, namespace } from './labels.js'
+import { TranslateSettings } from './settings.js'
 import { AssistantTranslateAction, STYLES, UserTranslateSeat } from './ui.js'
-import type { TranslationSettings } from './ui.js'
 
 /** Services this Client half needs before `apply` runs. */
 export const inject = ['slots', 'locale']
 
-/** Read the host language and the Google target it maps to. */
-function translationSettings(ctx: Context): TranslationSettings {
-  const snapshot = ctx.locale.getSnapshot()
-  const active = snapshot.active
-  const label = snapshot.locales.find(locale => locale.id === active)?.label ?? active
-  return { active, target: targetLanguageOf(active), label }
+const CONFIG_SLOT = 'plugins.bundle.config'
+
+function normalizeConfig(form: ConfigForm<TranslateConfig> | undefined): TranslateConfig {
+  const value = form?.getSnapshot().value
+  if (value === undefined) return DEFAULT_CONFIG
+  return {
+    model: typeof value.model === 'string' ? value.model : DEFAULT_CONFIG.model,
+    targetLanguage: typeof value.targetLanguage === 'string' && value.targetLanguage !== ''
+      ? value.targetLanguage
+      : DEFAULT_CONFIG.targetLanguage,
+  }
 }
 
 /**
- * Register the stylesheet, locale dictionary, and the two message actions.
- * @param ctx - Client context carrying the `slots` and `locale` services.
+ * Register the stylesheet, locale dictionary, message action seats, and
+ * detail-page settings panel (when `configForms` is available).
  */
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(namespace, labels), 'dsh-message-translate: locale')
@@ -49,24 +49,74 @@ export function apply(ctx: Context): void {
     return () => element.remove()
   }, 'dsh-message-translate: styles')
 
+  let configForm: ConfigForm<TranslateConfig> | undefined
+  let currentConfig: TranslateConfig = DEFAULT_CONFIG
+  const configListeners = new Set<() => void>()
+
+  const refreshConfig = (): void => {
+    const next = normalizeConfig(configForm)
+    if (next.model === currentConfig.model && next.targetLanguage === currentConfig.targetLanguage) return
+    currentConfig = next
+    for (const listener of configListeners) listener()
+  }
+
+  const subscribeConfig = (listener: () => void): (() => void) => {
+    configListeners.add(listener)
+    return () => { configListeners.delete(listener) }
+  }
+  const getConfig = (): TranslateConfig => currentConfig
+
+  ctx.inject(['slots', 'locale', 'configForms'], (scope) => {
+    const form = scope.configForms.get<TranslateConfig>(ENTRY_ID)
+    configForm = form
+    refreshConfig()
+    scope.effect(() => {
+      const unsubscribe = form.subscribe(refreshConfig)
+      return () => {
+        unsubscribe()
+        if (configForm === form) {
+          configForm = undefined
+          refreshConfig()
+        }
+      }
+    }, 'dsh-message-translate: config mirror')
+
+    scope.effect(() =>
+      scope.slots.inject(CONFIG_SLOT, () =>
+        scope.slots.register({
+          name: CONFIG_SLOT,
+          key: PACKAGE_NAME,
+          locale: namespace,
+          inject: () => ({
+            form,
+            activeLocale: () => scope.locale.getSnapshot().active,
+          }),
+        }, TranslateSettings)),
+    'dsh-message-translate: settings')
+  })
+
   ctx.effect(() => {
-    const translationTarget = (): TranslationSettings => translationSettings(ctx)
+    const activeLocale = (): string => ctx.locale.getSnapshot().active
+    const slotInject = () => ({ activeLocale, subscribeConfig, getConfig })
+
     const assistant = ctx.slots.inject('conversation.chat.assistant-actions', () =>
       ctx.slots.register({
         name: 'conversation.chat.assistant-actions',
         id: namespace,
         order: 20,
         locale: namespace,
-        inject: () => ({ translationTarget }),
+        inject: slotInject,
       }, AssistantTranslateAction))
+
     const user = ctx.slots.inject('conversation.chat.user.before', () =>
       ctx.slots.register({
         name: 'conversation.chat.user.before',
         locale: namespace,
         priority: 100,
         select: owner => (owner.kind === 'user' || owner.kind === 'steering' ? true : null),
-        inject: () => ({ translationTarget }),
+        inject: slotInject,
       }, UserTranslateSeat))
+
     return () => {
       assistant()
       user()

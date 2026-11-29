@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Message translation",
-    "description": "Adds a Translate action under each message; clicking sends that message to Google Translate and shows the result.",
+    "description": "Adds a Translate action under each message; streams Markdown translations using the LLM already configured in DSH.",
     "detail": "docs/DETAIL.en.md"
   }
 }

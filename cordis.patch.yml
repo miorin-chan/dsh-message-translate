@@ -1,5 +1,5 @@
-# Activates the bundle. The Host half is inert; the Client half ships through
-# package.json `dsh.client` and carries Message translation.
+# Activates the bundle. The Host half streams translations through DSH's
+# configured LLM; the Client half ships through package.json `dsh.client`.
 - insert:
     - id: dsh-message-translate
       name: '@miorin/dsh-message-translate'
