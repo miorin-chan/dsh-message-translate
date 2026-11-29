@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Replace the browser-direct Google Translate endpoint
   with authenticated Host routes (`/api/dsh-message-translate.models` and `/api/dsh-message-translate.stream`) powered
