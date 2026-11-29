@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { ReactNode, RefObject } from 'react'
+import type { ReactNode, Ref, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Button,
@@ -484,7 +484,7 @@ function TranslateButton({ t, open, busy, clock, cardId, buttonRef, onClick }: {
   readonly busy: boolean
   readonly clock: 'start' | 'end'
   readonly cardId: string
-  readonly buttonRef: RefObject<HTMLButtonElement>
+  readonly buttonRef: Ref<HTMLButtonElement>
   readonly onClick: () => void
 }): ReactNode {
   const label = open ? t('close') : t('translate')
