@@ -25,7 +25,12 @@ const react = {
   useMemo: (fn) => fn(),
   useRef: (current) => ({ current }),
   useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
-  useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+  useSyncExternalStore: (subscribe, getSnapshot) => {
+    const unsubscribe = subscribe(() => {})
+    assert.equal(typeof unsubscribe, 'function')
+    unsubscribe()
+    return getSnapshot()
+  },
 }
 const jsx = (type, props) => react.createElement(type, props)
 const jsxRuntime = { jsx, jsxs: jsx, Fragment: 'fragment' }
@@ -72,31 +77,36 @@ function fakeContext(options: { withConfigForms?: boolean } = {}) {
     }),
     head: { appendChild: (element: typeof styles[number]) => { styles.push(element) } },
   }
-  const configListeners = new Set<() => void>()
-  let configSnapshot = {
-    status: 'ready',
-    value: { model: '', targetLanguage: 'auto' },
-    base: {},
-    user: {},
-    revision: 1,
-    writable: true,
-  }
-  const form = {
-    getSnapshot: () => configSnapshot,
-    subscribe: (listener: () => void) => {
-      configListeners.add(listener)
-      return () => { configListeners.delete(listener) }
-    },
+  class FakeConfigForm {
+    store = {
+      listeners: new Set<() => void>(),
+      snapshot: {
+        status: 'ready',
+        value: { model: '', targetLanguage: 'auto' },
+        base: {},
+        user: {},
+        revision: 1,
+        writable: true,
+      },
+    }
+    getSnapshot() {
+      return this.store.snapshot
+    }
+    subscribe(listener: () => void) {
+      this.store.listeners.add(listener)
+      return () => { this.store.listeners.delete(listener) }
+    }
     async set(field: string, value: unknown) {
-      configSnapshot = {
-        ...configSnapshot,
-        revision: configSnapshot.revision + 1,
-        value: { ...configSnapshot.value, [field]: value },
+      this.store.snapshot = {
+        ...this.store.snapshot,
+        revision: this.store.snapshot.revision + 1,
+        value: { ...this.store.snapshot.value, [field]: value },
       }
-      for (const listener of configListeners) listener()
+      for (const listener of this.store.listeners) listener()
       return true
-    },
+    }
   }
+  const form = new FakeConfigForm()
   const ctx: Record<string, unknown> = {
     effect(install: () => () => void, label: string) {
       const dispose = install()
@@ -140,7 +150,7 @@ test('declares the services it injects', () => {
 })
 
 test('registers message actions, optional settings panel, and releases everything on unload', () => {
-  const { ctx, effects, locales, slots, slotComponents, styles, document } = fakeContext({ withConfigForms: true })
+  const { ctx, effects, locales, slots, slotComponents, styles, document, form } = fakeContext({ withConfigForms: true })
   const previousDocument = globalThis.document
   globalThis.document = document as never
   try {
@@ -168,12 +178,34 @@ test('registers message actions, optional settings panel, and releases everythin
     assert.equal((user.select as (o: { kind: string }) => unknown)({ kind: 'steering' }), true)
     assert.equal((user.select as (o: { kind: string }) => unknown)({ kind: 'assistant' }), null)
 
+    const detachedSnapshot = form.getSnapshot
+    assert.throws(() => detachedSnapshot(), /reading 'store'/)
+    const detachedSubscribe = form.subscribe
+    assert.throws(() => detachedSubscribe(() => {}), /reading 'store'/)
+
     const configSlot = slots.get('plugins.bundle.config')!
     assert.equal(configSlot.key, '@miorin/dsh-message-translate')
     const Settings = slotComponents.get('plugins.bundle.config')!
     const injected = (configSlot.inject as () => Record<string, unknown>)()
     assert.equal(Settings({ view: 'summary', t: (k: string) => k, ...injected }), null)
-    assert.ok(Settings({ view: 'page', t: (k: string) => k, ...injected }))
+    const pageElement = Settings({ view: 'page', t: (k: string) => k, ...injected }) as {
+      type: (props: unknown) => unknown
+      props: unknown
+    }
+    assert.equal(typeof pageElement.type, 'function')
+    const panelElement = pageElement.type(pageElement.props) as { props: Record<string, unknown> }
+    assert.equal(panelElement.props.scope, '@miorin/dsh-message-translate')
+    const rows = panelElement.props.children as Array<{
+      props: { control: { props: { onSelect: (next: string) => void } } }
+    }>
+    assert.equal(Array.isArray(rows), true)
+    assert.equal(rows.length, 2)
+    rows[0].props.control.props.onSelect('deepseek-account::deepseek-chat')
+    rows[1].props.control.props.onSelect('ja')
+    assert.deepEqual(form.getSnapshot().value, {
+      model: 'deepseek-account::deepseek-chat',
+      targetLanguage: 'ja',
+    })
 
     for (const effect of effects) effect.dispose()
     assert.equal(locales.size, 0, 'disposing removes the locale namespace')

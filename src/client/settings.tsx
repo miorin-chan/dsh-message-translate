@@ -4,7 +4,7 @@
  * and `StateDot` with `@miorin/dsh-plugin-knobs-ui`.
  */
 
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
 import {
   Button,
   IconChevronDownOutlineRegular,
@@ -131,7 +131,9 @@ function buildTargetMenuItems(uiLocale: string, autoLabel: string, currentTarget
 }
 
 function SettingsFormBody({ form, activeLocale, t }: Omit<SettingsProps, 'view' | 'form'> & SettingsInjected) {
-  const snapshot = useSyncExternalStore(form.subscribe, form.getSnapshot)
+  const subscribe = useCallback((listener: () => void) => form.subscribe(listener), [form])
+  const getSnapshot = useCallback(() => form.getSnapshot(), [form])
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   const { status, value, writable } = snapshot
   const uiLocale = activeLocale()
 
