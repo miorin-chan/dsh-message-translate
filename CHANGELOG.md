@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 — 2026-12-15
+
+- Bind the detail settings form callbacks and support DSH 0.3.0.
+
 ## 0.1.1
 
 - Replace the browser-direct Google Translate endpoint
