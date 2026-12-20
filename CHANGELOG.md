@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Translate messages in read-only archives opened by **View archived chats**.
+
 ## 0.1.3 — 2026-12-15
 
 - Bind the detail settings form callbacks and support DSH 0.3.0.

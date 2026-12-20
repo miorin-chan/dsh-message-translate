@@ -478,6 +478,12 @@ function TranslateGlyph(): ReactNode {
   )
 }
 
+/**
+ * Translation reads the message and never writes to its Session, so the archive viewer leaves the button and card
+ * usable. Contract: ARCHIVE_SAFE in @miorin/dsh-session-list/archive (workspace packages/dsh-session-list).
+ */
+const archiveSafe = { 'data-archive-safe': '' }
+
 function TranslateButton({ t, open, busy, clock, cardId, buttonRef, onClick }: {
   readonly t: Locale['t']
   readonly open: boolean
@@ -494,6 +500,7 @@ function TranslateButton({ t, open, busy, clock, cardId, buttonRef, onClick }: {
         ref={buttonRef}
         type="button"
         className="dshmt-action"
+        {...archiveSafe}
         data-clock={clock}
         data-open={open || undefined}
         aria-label={label}
@@ -576,7 +583,7 @@ function TranslationCard({
       : ''
 
   return (
-    <div className="dshmt-card" id={id} data-state={status.kind} data-dshmt-card="">
+    <div className="dshmt-card" id={id} data-state={status.kind} data-dshmt-card="" {...archiveSafe}>
       <div className="dshmt-head">
         <Menu
           open={menuOpen}

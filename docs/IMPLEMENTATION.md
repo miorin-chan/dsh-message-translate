@@ -12,6 +12,9 @@
   卡片内部复用 `@deepseek-ai/dsh-client-ui-primitives` 的 `MarkdownText`（`variant="compact"`、`streaming` 模式，
   并通过 `useMemo` 固定 `MarkdownLabels` 引用以保持增量解析缓存）、`Menu`、`Button`、`Tooltip`、`StateDot`、
   `TextShimmer` 与 `useClipboardCopy`。
+- **归档查看**：翻译只读取消息，不写入会话。
+  触发按钮和卡片根节点带 `data-archive-safe`，「查看归档会话」据此在只读归档中放行它们。
+  标记的含义以[共享会话列表的接入说明](../../../packages/dsh-session-list/docs/ecosystem.md)为准。
 - **详情页设置**：客户端可选注入 `configForms`，
   挂载 `plugins.bundle.config` 面板（基于 `@miorin/dsh-plugin-knobs-ui`），实时读写 `model` 与 `targetLanguage`。
 - 上述宿主标记按 DSH `0.2.2-rc.5` 核对。
