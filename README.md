@@ -16,7 +16,7 @@ clicking streams a Markdown-preserving translation below the message using the L
 - Nothing is sent before you click, translations stay in memory for the current view only,
   and closing a running card cancels the upstream model request immediately.
 
-Requires DeepSeek Harness `0.2.2-rc.5` or newer and at least one configured LLM provider in DSH.
+Requires at least one configured LLM provider in DSH.
 Enable **Message translation** in **Session Modular Improvement Plan**, or run `pnpm install` in this directory
 and select it in **Plugins → Add plugin** (or via `install_bundle`).
 

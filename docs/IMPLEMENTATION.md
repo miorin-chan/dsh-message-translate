@@ -17,7 +17,7 @@
   标记的含义以[共享会话列表的接入说明](../../../packages/dsh-session-list/docs/ecosystem.md)为准。
 - **详情页设置**：客户端可选注入 `configForms`，
   挂载 `plugins.bundle.config` 面板（基于 `@miorin/dsh-plugin-knobs-ui`），实时读写 `model` 与 `targetLanguage`。
-- 上述宿主标记按 DSH `0.2.2-rc.5` 核对。
+- 上述宿主标记按当前 DSH 核对，升级 DSH 后需复查。
 
 ## Host 路由与模型执行
 
