@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "owner": "@miorin/dsh-message-translate",
+  "items": [
+    {
+      "id": "detail",
+      "control": "detail",
+      "title": {
+        "de": "Nachrichtenübersetzung",
+        "en": "Message translation",
+        "es": "Traducción de mensajes",
+        "fr": "Traduction des messages",
+        "ja": "メッセージ翻訳",
+        "pt": "Tradução de mensagens",
+        "ru": "Перевод сообщений",
+        "zh": "消息翻译"
+      }
+    }
+  ]
+}
