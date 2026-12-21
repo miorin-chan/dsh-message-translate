@@ -5,6 +5,7 @@
     {
       "id": "detail",
       "control": "detail",
+      "group": "@miorin/dsh-atlas-profile#input",
       "title": {
         "de": "Nachrichtenübersetzung",
         "en": "Message translation",
