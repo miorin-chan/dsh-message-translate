@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict'
-import { chatNode, click, fixtureReply, pointerAway, sendDraft, type Pilot } from '@miorin/dsh-plugin-shots'
+import { chatNode, click, fixtureText, pointerAway, sendDraft, type Pilot, type ShotLocale } from '@miorin/dsh-plugin-shots'
 
-const source = 'Confirm the interface and screenshots first, then prepare the release notes.'
-const row = chatNode(source)
-const action = `(${row})?.querySelector('.dshmt-action[data-clock="start"]') ?? null`
-const card = `(${row})?.querySelector('[data-dshmt-card]') ?? null`
-const bubble = `(() => {
-  const container = ${row}
+const actionFor = (row: string) => `(${row})?.querySelector('.dshmt-action[data-clock="start"]') ?? null`
+const cardFor = (row: string) => `(${row})?.querySelector('[data-dshmt-card]') ?? null`
+const bubbleFor = (source: string) => `(() => {
+  const container = ${chatNode(source)}
   if (!container) return null
   const rowWidth = container.getBoundingClientRect().width
   const candidates = [...container.querySelectorAll('*')].filter(el => {
@@ -20,11 +18,19 @@ const bubble = `(() => {
 })()`
 
 const pilot: Pilot = {
+  locales: ['zh', 'en'],
   scenes: [{
     id: 'main',
-    async capture(page) {
+    async capture(page, { locale, pick }) {
+      // The mock model answers with the interface language's reply, so the message is its counterpart.
+      const translation = fixtureText(locale).reply
+      const source = fixtureText(pick('en', 'zh') as ShotLocale).reply
+      const row = chatNode(source)
+      const action = actionFor(row)
+      const card = cardFor(row)
+      const bubble = bubbleFor(source)
       await sendDraft(page, source)
-      await page.waitFor(`Boolean((${chatNode(fixtureReply)}) && (${action}))`)
+      await page.waitFor(`Boolean((${chatNode(translation)}) && (${action}))`)
       assert.notEqual(await page.hover(row), 'not-found')
       await click(page, action, 'inline Translate button')
       await page.eval('document.activeElement?.blur?.()')
@@ -36,8 +42,8 @@ const pilot: Pilot = {
         const body = panel?.querySelector('.dshmt-markdown')?.innerText.trim()
         const target = panel?.querySelector('.dshmt-lang-btn')?.innerText.trim()
         const model = panel?.querySelector('.dshmt-model')?.innerText.trim()
-        if (!msgBubble || panel?.dataset.state !== 'done' || body !== ${JSON.stringify(fixtureReply)}
-          || !target?.includes('中文') || model !== 'Fixture model'
+        if (!msgBubble || panel?.dataset.state !== 'done' || body !== ${JSON.stringify(translation)}
+          || !target?.includes(${JSON.stringify(pick('中文', 'English'))}) || model !== 'Fixture model'
           || button?.getAttribute('aria-expanded') !== 'true' || button.getAttribute('aria-controls') !== panel.id) return false
         return { source: msgBubble.innerText.trim(), target, model, translation: body, state: panel.dataset.state }
       })()`)
