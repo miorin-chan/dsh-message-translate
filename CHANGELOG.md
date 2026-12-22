@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 — 2026-12-22
 
 - Translate messages in read-only archives opened by **View archived chats**.
+- Declare a read-only Atlas detail entry, unify third-party notices, shorten the detail page, and align localized copy.
 
 ## 0.1.3 — 2026-12-15
 
