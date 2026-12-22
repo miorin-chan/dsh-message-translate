@@ -32,17 +32,11 @@
     "docs/README.md",
     "docs/IMPLEMENTATION.md",
     "docs/assets/screenshots",
+    "docs/DETAIL.md",
     "docs/DETAIL.zh.md",
-    "docs/DETAIL.en.md",
     "README.zh.md",
     "DESIGN.md",
-    "CHANGELOG.md",
-    "docs/DETAIL.ja.md",
-    "docs/DETAIL.de.md",
-    "docs/DETAIL.es.md",
-    "docs/DETAIL.fr.md",
-    "docs/DETAIL.pt.md",
-    "docs/DETAIL.ru.md"
+    "CHANGELOG.md"
   ],
   "engines": {
     "dsh": ">=0.3.0-alpha.1 <0.3.1-0"

@@ -1,9 +1,3 @@
-把鼠标移到较早的消息上，或查看最新回答下方的操作行，点击翻译图标。
-消息下方的卡片会以原生 Markdown 格式流式输出译文，保留标题、列表、表格、公式与代码块排版。
+![英文消息下方显示中文译文](assets/screenshots/main-light.png)
 
-在**自动**模式下，外语消息会译为当前界面语言，而与界面语言一致的消息会自动互译（中文 ↔ 英文；其他界面语言 → 英文）。
-你可以在卡片顶栏临时切换目标语言、复制或重新翻译，也可在上方设置专用模型与默认目标语言。
-
-点击之前不会发送任何内容；点击后仅把该条消息正文发给所选 DSH 模型。
-
-[安装与限制](https://github.com/miorin-chan/dsh-message-translate#readme)
+[查看使用指南](https://github.com/miorin-chan/dsh-message-translate/blob/main/README.zh.md)

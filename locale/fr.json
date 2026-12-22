@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Traduction des messages",
-    "description": "Ajoute un bouton de traduction sous chaque message et diffuse la traduction en Markdown via le LLM configuré dans DSH.",
-    "detail": "docs/DETAIL.fr.md"
+    "description": "Cliquez sur l’icône de traduction sous un message pour afficher la traduction sur place. Ce message n’est envoyé au modèle choisi qu’à ce moment-là."
   }
 }

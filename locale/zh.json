@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "消息翻译",
-    "description": "在每条消息下添加翻译按钮，点击后调用 DSH 已配置的模型流式译出并保留 Markdown 格式。",
+    "description": "点击消息下方的翻译图标，就地显示译文。只有点击后才会把这条消息发给所选模型。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Message translation",
-    "description": "Adds a Translate action under each message; streams Markdown translations using the LLM already configured in DSH.",
-    "detail": "docs/DETAIL.en.md"
+    "description": "Click the translate icon below a message to see the translation in place. Only then is that message sent to the model you chose.",
+    "detail": "docs/DETAIL.md"
   }
 }

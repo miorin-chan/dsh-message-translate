@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Nachrichtenübersetzung",
-    "description": "Fügt jeder Nachricht eine Übersetzen-Schaltfläche hinzu und streamt Markdown-Übersetzungen über das in DSH konfigurierte LLM.",
-    "detail": "docs/DETAIL.de.md"
+    "description": "Klicken Sie auf das Übersetzungssymbol unter einer Nachricht, um die Übersetzung direkt dort zu sehen. Erst dann wird diese Nachricht an das gewählte Modell gesendet."
   }
 }
