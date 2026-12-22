@@ -17,7 +17,6 @@ clicking streams a Markdown-preserving translation below the message using the L
   and closing a running card cancels the upstream model request immediately.
 
 Requires at least one configured LLM provider in DSH.
-Enable **Message translation** in **Session Modular Improvement Plan**, or run `pnpm install` in this directory
-and select it in **Plugins → Add plugin** (or via `install_bundle`).
+Run `pnpm install` in this directory and select it in **Plugins → Add plugin** (or via `install_bundle`).
 
 [Project documentation](docs/README.md)
