@@ -1,218 +1,127 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import {
+  assertEightLocaleParity,
+  createTestConfigForm,
+  createTestContext,
+  installDomEnvironment,
+  loadClientBundle,
+} from '@miorin/dsh-plugin-test-kit'
 import { formatSseEvent } from '../lib/sse.js'
+import type { TranslateConfig } from '../lib/protocol.js'
 
-/** Capture the module registration the browser module loader would receive. */
-let registration
-globalThis.window = {
-  __ModuleLoader__: {
-    load(entry) {
-      registration = entry
-    },
-  },
-}
-await import('../client.js')
-
-assert.equal(registration.id, '@miorin/dsh-message-translate')
-
-/** Minimal React and platform modules the bundle factory requires. */
-const react = {
-  createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
-  useCallback: (fn) => fn,
-  useEffect: () => {},
-  useId: () => 'id-1',
-  useLayoutEffect: () => {},
-  useMemo: (fn) => fn(),
-  useRef: (current) => ({ current }),
-  useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
-  useSyncExternalStore: (subscribe, getSnapshot) => {
-    const unsubscribe = subscribe(() => {})
-    assert.equal(typeof unsubscribe, 'function')
-    unsubscribe()
-    return getSnapshot()
-  },
-}
-const jsx = (type, props) => react.createElement(type, props)
-const jsxRuntime = { jsx, jsxs: jsx, Fragment: 'fragment' }
-const reactDom = { createPortal: (node) => node }
-const IconStub = (props) => react.createElement('svg', props)
-const primitives = {
-  Button: (props) => react.createElement('button', props),
-  IconCheckOutlineRegular: IconStub,
-  IconChevronDownOutlineRegular: IconStub,
-  IconCloseOutlineRegular: IconStub,
-  IconCopyOutlineRegular: IconStub,
-  IconGlobeOutlineMedium: IconStub,
-  IconLayersOutlineMedium: IconStub,
-  IconRefreshOutlineRegular: IconStub,
-  MarkdownText: (props) => react.createElement('div', { 'data-markdown': props.text }),
-  Menu: (props) => react.createElement('div', props, props.anchor),
-  StateDot: (props) => react.createElement('span', props),
-  TextShimmer: (props) => react.createElement('span', props),
-  Tooltip: ({ children }) => children,
-  useClipboardCopy: () => ({ copied: false, onCopy: () => {} }),
-}
-const plugin = registration.factory((name) => {
-  if (name === 'react') return react
-  if (name === 'react/jsx-runtime') return jsxRuntime
-  if (name === 'react-dom') return reactDom
-  if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives
-  throw new Error(`unexpected require(${name})`)
+const bundle = loadClientBundle(new URL('../client.js', import.meta.url), {
+  expectedId: '@miorin/dsh-message-translate',
 })
-
-/** A minimal host: recorded effects, locales, slot registry, optional configForms, and document. */
-function fakeContext(options: { withConfigForms?: boolean } = {}) {
-  const effects: Array<{ label: string; dispose: () => void }> = []
-  const locales = new Map<string, Record<string, Record<string, string>>>()
-  const slots = new Map<string, { name: string; [key: string]: unknown }>()
-  const slotComponents = new Map<string, (props: unknown) => unknown>()
-  const styles: Array<{ tag: string; dataset: Record<string, string>; textContent: string; removed: boolean; remove: () => void }> = []
-  const document = {
-    createElement: (tag: string) => ({
-      tag,
-      dataset: {} as Record<string, string>,
-      textContent: '',
-      removed: false,
-      remove() { this.removed = true },
-    }),
-    head: { appendChild: (element: typeof styles[number]) => { styles.push(element) } },
-  }
-  class FakeConfigForm {
-    store = {
-      listeners: new Set<() => void>(),
-      snapshot: {
-        status: 'ready',
-        value: { model: '', targetLanguage: 'auto' },
-        base: {},
-        user: {},
-        revision: 1,
-        writable: true,
-      },
-    }
-    getSnapshot() {
-      return this.store.snapshot
-    }
-    subscribe(listener: () => void) {
-      this.store.listeners.add(listener)
-      return () => { this.store.listeners.delete(listener) }
-    }
-    async set(field: string, value: unknown) {
-      this.store.snapshot = {
-        ...this.store.snapshot,
-        revision: this.store.snapshot.revision + 1,
-        value: { ...this.store.snapshot.value, [field]: value },
-      }
-      for (const listener of this.store.listeners) listener()
-      return true
-    }
-  }
-  const form = new FakeConfigForm()
-  const ctx: Record<string, unknown> = {
-    effect(install: () => () => void, label: string) {
-      const dispose = install()
-      effects.push({ label, dispose })
-      return dispose
-    },
-    locale: {
-      getSnapshot: () => ({ active: 'zh-CN', locales: [{ id: 'zh-CN', label: '简体中文' }] }),
-      register(namespace: string, labels: Record<string, Record<string, string>>) {
-        locales.set(namespace, labels)
-        return () => { locales.delete(namespace) }
-      },
-    },
-    slots: {
-      inject(name: string, callback: () => () => void) {
-        assert.equal(typeof name, 'string')
-        return callback()
-      },
-      register(entryOptions: { name: string }, component: (props: unknown) => unknown) {
-        assert.equal(typeof component, 'function')
-        slots.set(entryOptions.name, entryOptions)
-        slotComponents.set(entryOptions.name, component)
-        return () => {
-          slots.delete(entryOptions.name)
-          slotComponents.delete(entryOptions.name)
-        }
-      },
-    },
-    inject(deps: string[], callback: (scope: unknown) => void) {
-      if (options.withConfigForms && deps.includes('configForms')) {
-        callback({ ...ctx, configForms: { get: () => form } })
-      }
-    },
-  }
-  return { ctx, effects, locales, slots, slotComponents, styles, document, form }
-}
+const plugin = bundle.plugin
 
 test('declares the services it injects', () => {
   assert.ok(Array.isArray(plugin.inject))
   assert.deepEqual([...plugin.inject].sort(), ['locale', 'slots'])
 })
 
-test('registers message actions, optional settings panel, and releases everything on unload', () => {
-  const { ctx, effects, locales, slots, slotComponents, styles, document, form } = fakeContext({ withConfigForms: true })
-  const previousDocument = globalThis.document
-  globalThis.document = document as never
+test('registers message actions, optional settings panel, and releases everything on unload', async (t) => {
+  const dom = installDomEnvironment({ fromUrl: import.meta.url })
+  const roots = bundle.createRootManager()
+  const baseForm = createTestConfigForm<TranslateConfig>({ model: '', targetLanguage: 'auto' })
+  // DSH's ConfigForm is a class instance, so guard getSnapshot/subscribe against detached method calls.
+  const form = Object.assign(Object.create(null), baseForm, {
+    getSnapshot(this: unknown) {
+      if (this !== form) throw new TypeError('detached ConfigForm.getSnapshot')
+      return baseForm.getSnapshot()
+    },
+    subscribe(this: unknown, listener: () => void) {
+      if (this !== form) throw new TypeError('detached ConfigForm.subscribe')
+      return baseForm.subscribe(listener)
+    },
+  })
+  const ctx = createTestContext()
+  ctx.configForms.register('dsh-message-translate', form)
+
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    defaultRoute: { provider: 'deepseek-account', model: 'deepseek-chat', modelName: 'DeepSeek Chat' },
+    providers: [{ id: 'deepseek-account', name: 'DeepSeek', models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }] }],
+  }))
+
   try {
     plugin.apply(ctx)
 
-    assert.ok(locales.has('dsh-message-translate'), 'locale labels are registered')
-    const table = locales.get('dsh-message-translate')!
-    assert.equal(Object.keys(table).length, 8)
+    assert.ok(ctx.locale.hasNamespace('dsh-message-translate'), 'locale labels are registered')
+    const table = ctx.locale.getNamespace('dsh-message-translate')!
+    assertEightLocaleParity(table)
     for (const locale of Object.values(table)) {
       assert.equal(typeof locale.saving, 'string', 'knobs feedback labels are merged')
       assert.equal(typeof locale.settingsTitle, 'string')
     }
-    assert.equal(styles.length, 1, 'one stylesheet is attached')
-    assert.ok(slots.has('conversation.chat.assistant-actions'))
-    assert.ok(slots.has('conversation.chat.user.before'))
-    assert.ok(slots.has('plugins.bundle.config'))
+    const attachedStyles = () => dom.document.head.querySelectorAll('style[data-plugin="dsh-message-translate"]')
+    assert.equal(attachedStyles().length, 1, 'one stylesheet is attached')
+    assert.ok(ctx.slots.has('conversation.chat.assistant-actions'))
+    assert.ok(ctx.slots.has('conversation.chat.user.before'))
+    assert.ok(ctx.slots.has('plugins.bundle.config'))
 
-    const assistant = slots.get('conversation.chat.assistant-actions')!
+    const assistant = ctx.slots.require('conversation.chat.assistant-actions').options
     assert.equal(assistant.id, 'dsh-message-translate')
     assert.equal(assistant.locale, 'dsh-message-translate')
 
-    const user = slots.get('conversation.chat.user.before')!
+    const user = ctx.slots.require('conversation.chat.user.before').options
     assert.equal(user.priority, 100)
     assert.equal((user.select as (o: { kind: string }) => unknown)({ kind: 'user' }), true)
     assert.equal((user.select as (o: { kind: string }) => unknown)({ kind: 'steering' }), true)
     assert.equal((user.select as (o: { kind: string }) => unknown)({ kind: 'assistant' }), null)
 
     const detachedSnapshot = form.getSnapshot
-    assert.throws(() => detachedSnapshot(), /reading 'store'/)
+    assert.throws(() => detachedSnapshot(), /detached ConfigForm\.getSnapshot/)
     const detachedSubscribe = form.subscribe
-    assert.throws(() => detachedSubscribe(() => {}), /reading 'store'/)
+    assert.throws(() => detachedSubscribe(() => {}), /detached ConfigForm\.subscribe/)
 
-    const configSlot = slots.get('plugins.bundle.config')!
-    assert.equal(configSlot.key, '@miorin/dsh-message-translate')
-    const Settings = slotComponents.get('plugins.bundle.config')!
-    const injected = (configSlot.inject as () => Record<string, unknown>)()
-    assert.equal(Settings({ view: 'summary', t: (k: string) => k, ...injected }), null)
-    const pageElement = Settings({ view: 'page', t: (k: string) => k, ...injected }) as {
-      type: (props: unknown) => unknown
-      props: unknown
-    }
-    assert.equal(typeof pageElement.type, 'function')
-    const panelElement = pageElement.type(pageElement.props) as { props: Record<string, unknown> }
-    assert.equal(panelElement.props.scope, '@miorin/dsh-message-translate')
-    const rows = panelElement.props.children as Array<{
-      props: { control: { props: { onSelect: (next: string) => void } } }
-    }>
-    assert.equal(Array.isArray(rows), true)
-    assert.equal(rows.length, 2)
-    rows[0].props.control.props.onSelect('deepseek-account::deepseek-chat')
-    rows[1].props.control.props.onSelect('ja')
-    assert.deepEqual(form.getSnapshot().value, {
+    const configSlot = ctx.slots.require('plugins.bundle.config')
+    assert.equal(configSlot.options.key, '@miorin/dsh-message-translate')
+
+    const summaryView = await roots.mountSlotAsync(configSlot, {
+      locale: ctx.locale,
+      ownerProps: { view: 'summary' },
+    })
+    assert.equal(summaryView.container.childNodes.length, 0)
+
+    const pageView = await roots.mountSlotAsync(configSlot, {
+      locale: ctx.locale,
+      ownerProps: { view: 'page' },
+    })
+    await roots.act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+
+    const panel = pageView.container.querySelector('[data-dsh-message-translate-settings]')
+    assert.ok(panel, 'settings panel mounts in page view')
+    const triggers = [...panel.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')]
+    assert.equal(triggers.length, 2)
+
+    await roots.act(async () => { triggers[0].click() })
+    const modelItem = [...panel.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find(item => item.textContent?.includes('DeepSeek Chat'))
+    assert.ok(modelItem, 'model catalog option renders in menu')
+    await roots.act(async () => { modelItem.click() })
+
+    const japaneseName = new Intl.DisplayNames(['zh'], { type: 'language' }).of('ja')!
+    await roots.act(async () => { triggers[1].click() })
+    const targetItem = [...panel.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+      .find(item => item.textContent === japaneseName)
+    assert.ok(targetItem, 'localized target language option renders in menu')
+    await roots.act(async () => { targetItem.click() })
+
+    assert.deepEqual(baseForm.getSnapshot().value, {
       model: 'deepseek-account::deepseek-chat',
       targetLanguage: 'ja',
     })
 
-    for (const effect of effects) effect.dispose()
-    assert.equal(locales.size, 0, 'disposing removes the locale namespace')
-    assert.equal(slots.size, 0, 'disposing removes all slot entries')
-    assert.equal(styles[0].removed, true, 'disposing removes the stylesheet')
+    await roots.unmountAllAsync()
+    await ctx.dispose()
+    assert.equal(ctx.locale.namespaceCount, 0, 'disposing removes the locale namespace')
+    assert.equal(ctx.slots.size, 0, 'disposing removes all slot entries')
+    assert.equal(attachedStyles().length, 0, 'disposing removes the stylesheet')
+    ctx.assertClean([baseForm])
   } finally {
-    globalThis.document = previousDocument
+    await roots.unmountAllAsync()
+    await ctx.dispose()
+    dom.restore()
   }
 })
 
