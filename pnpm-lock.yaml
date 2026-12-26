@@ -50,6 +50,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: 3.20.2-alpha.3
         version: 3.20.2-alpha.3
+      '@miorin/dsh-http-bridge':
+        specifier: 0.1.0
+        version: 0.1.0
       '@miorin/dsh-plugin-knobs-ui':
         specifier: 0.1.2
         version: 0.1.2(react@19.3.1)
@@ -472,6 +475,10 @@ packages:
   '@eslint-community/regexpp@4.12.4':
     resolution: {integrity: sha512-1qH3WeISXHFS8P3QI0lntHlMrlfTh1OarxlRbPNDEkSCqoyXC3apBE7MDyRKOL8HpuW48aQtff30wvEFww/4ww==}
     engines: {node: ^12.0.0 || ^14.0.0 || >=16.0.0}
+
+  '@miorin/dsh-http-bridge@0.1.0':
+    resolution: {integrity: sha512-02V5r4sP9oNd2WmQR5/uyxKd7ELdz9Uxl+L5OWKJ/TNdgC2UanCP/M84tb4YtSypHdslyPAENYVCMyljLRbv0g==}
+    engines: {node: ^22.18.0 || >=24.11.0}
 
   '@miorin/dsh-plugin-knobs-ui@0.1.2':
     resolution: {integrity: sha512-ghisGa5cmpLpTg5So1NgY+fFbb7KWAvzHmlJPlmK3Wv9RoYcUZ3XgemhhcZui115Cn7CD1nzIFkG21TtLN46Bw==}
@@ -1100,6 +1107,8 @@ snapshots:
     optional: true
 
   '@eslint-community/regexpp@4.12.4': {}
+
+  '@miorin/dsh-http-bridge@0.1.0': {}
 
   '@miorin/dsh-plugin-knobs-ui@0.1.2(react@19.3.1)':
     dependencies:

@@ -3,6 +3,13 @@
  */
 
 import {
+  fetchBridge,
+  isHttpBridgeError,
+  resolveTransportFetch,
+  streamSse,
+  type TransportFetch,
+} from '@miorin/dsh-http-bridge/client'
+import {
   TRANSLATE_MODELS_PATH,
   TRANSLATE_STREAM_PATH,
   isTranslationFailure,
@@ -14,22 +21,13 @@ import type {
   TranslationFailure,
   TranslationMeta,
 } from '../lib/protocol.js'
-import { readSseStream } from '../lib/sse.js'
+import { parseSseEvent } from '../lib/sse.js'
 
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
-
-interface TransportWindow {
-  readonly __DSH_TRANSPORT__?: {
-    readonly fetch?: FetchLike
-  }
-}
+export type FetchLike = TransportFetch
 
 /** Resolve the authenticated fetch carrier for both Web and Desktop Electron windows. */
 export function resolveFetch(override?: FetchLike): FetchLike {
-  if (override !== undefined) return override
-  const transportFetch = (globalThis as TransportWindow).__DSH_TRANSPORT__?.fetch
-  if (typeof transportFetch === 'function') return transportFetch
-  return globalThis.fetch.bind(globalThis)
+  return resolveTransportFetch(override)
 }
 
 export interface StreamTranslationOptions {
@@ -67,79 +65,64 @@ export async function streamTranslation(options: StreamTranslationOptions): Prom
   const isAborted = (): boolean => signal?.aborted === true
   if (isAborted()) return { ok: false, reason: 'aborted' }
 
-  const send = resolveFetch(fetchImpl)
-  let response: Response
-  try {
-    response = await send(TRANSLATE_STREAM_PATH, {
-      method: 'POST',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'text/event-stream',
-      },
-      body: JSON.stringify({
-        text,
-        target,
-        ...(model !== undefined && model !== '' ? { model } : {}),
-      }),
-      ...(signal === undefined ? {} : { signal }),
-    })
-  } catch {
-    return isAborted()
-      ? { ok: false, reason: 'aborted' }
-      : { ok: false, reason: 'network' }
-  }
-
-  if (!response.ok) {
-    let reason: TranslationFailure | undefined
-    try {
-      const payload = await response.json() as { error?: { reason?: unknown } }
-      if (isTranslationFailure(payload?.error?.reason)) reason = payload.error.reason
-    } catch {
-      // Fall back to HTTP status classification.
-    }
-    return { ok: false, reason: reason ?? statusToFailure(response.status) }
-  }
-
-  if (response.body === null) {
-    return { ok: false, reason: 'parse' }
-  }
-
   let accumulated = ''
   let meta: TranslationMeta | undefined
   let terminal: { readonly kind: 'done' } | { readonly kind: 'error'; readonly reason: TranslationFailure } | undefined
 
   try {
-    await readSseStream(response.body, (event) => {
-      switch (event.type) {
-        case 'meta':
-          meta = {
-            provider: event.provider,
-            model: event.model,
-            modelName: event.modelName,
-            target: event.target,
-          }
-          onMeta?.(meta)
-          break
-        case 'delta':
-          accumulated += event.text
-          onDelta?.(event.text, accumulated)
-          break
-        case 'done':
-          terminal = { kind: 'done' }
-          break
-        case 'error':
-          terminal = { kind: 'error', reason: event.reason }
-          break
-      }
-    }, signal)
-  } catch {
+    await streamSse(TRANSLATE_STREAM_PATH, {
+      method: 'POST',
+      headers: { accept: 'text/event-stream' },
+      json: {
+        text,
+        target,
+        ...(model !== undefined && model !== '' ? { model } : {}),
+      },
+      ...(signal === undefined ? {} : { signal }),
+      ...(fetchImpl === undefined ? {} : { fetch: fetchImpl }),
+      onEvent(parsed) {
+        const event = parseSseEvent(parsed.data)
+        if (event === undefined) return
+        switch (event.type) {
+          case 'meta':
+            meta = {
+              provider: event.provider,
+              model: event.model,
+              modelName: event.modelName,
+              target: event.target,
+            }
+            onMeta?.(meta)
+            break
+          case 'delta':
+            accumulated += event.text
+            onDelta?.(event.text, accumulated)
+            break
+          case 'done':
+            terminal = { kind: 'done' }
+            break
+          case 'error':
+            terminal = { kind: 'error', reason: event.reason }
+            break
+        }
+      },
+    })
+  } catch (error) {
     const partial = accumulated !== '' ? { partialText: accumulated } : {}
     const metaField = meta !== undefined ? { meta } : {}
-    return isAborted()
-      ? { ok: false, reason: 'aborted', ...partial, ...metaField }
-      : { ok: false, reason: 'network', ...partial, ...metaField }
+    if (isAborted() || (isHttpBridgeError(error) && error.kind === 'aborted')) {
+      return { ok: false, reason: 'aborted', ...partial, ...metaField }
+    }
+    if (isHttpBridgeError(error) && error.kind === 'http') {
+      const payload = error.body as { error?: { reason?: unknown } } | undefined
+      const reason = isTranslationFailure(payload?.error?.reason)
+        ? payload.error.reason
+        : statusToFailure(error.status ?? 0)
+      return { ok: false, reason, ...partial, ...metaField }
+    }
+    if (isHttpBridgeError(error) && error.kind === 'parse') {
+      return { ok: false, reason: 'parse', ...partial, ...metaField }
+    }
+    return { ok: false, reason: 'network', ...partial, ...metaField }
   }
 
   const partial = accumulated !== '' ? { partialText: accumulated } : {}
@@ -184,14 +167,12 @@ export async function fetchAvailableModels(options: {
   readonly signal?: AbortSignal
   readonly fetchImpl?: FetchLike
 } = {}): Promise<ModelsCatalogResponse | null> {
-  const send = resolveFetch(options.fetchImpl)
   let response: Response
   try {
-    response = await send(TRANSLATE_MODELS_PATH, {
+    response = await fetchBridge(TRANSLATE_MODELS_PATH, {
       method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
       ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.fetchImpl === undefined ? {} : { fetch: options.fetchImpl }),
     })
   } catch {
     return null

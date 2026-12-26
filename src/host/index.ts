@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-settings'
 // Bundled from @deepseek-ai/schemastery 3.19.0, src/index.ts (object, string).
 import z from '@deepseek-ai/schemastery'
+import { registerFetchRoutes } from '@miorin/dsh-http-bridge/host'
 import {
   DEFAULT_CONFIG,
   ENTRY_ID,
@@ -64,23 +65,18 @@ export function apply(ctx: Context, config?: HostConfig): void {
     }),
   })
 
-  ctx.effect(() => {
-    const lifetime = new AbortController()
-    const unregisterModels = ctx.connection.fetch.register({
+  registerFetchRoutes(ctx, [
+    {
       path: TRANSLATE_MODELS_PATH,
       methods: ['GET'],
       requestBody: 'buffered',
-      fetch: request => handlers.models(request),
-    })
-    const unregisterStream = ctx.connection.fetch.register({
+      handle: request => handlers.models(request),
+    },
+    {
       path: TRANSLATE_STREAM_PATH,
       methods: ['POST'],
       requestBody: 'buffered',
-      fetch: request => handlers.stream(request, AbortSignal.any([request.signal, lifetime.signal])),
-    })
-    return async () => {
-      lifetime.abort()
-      await Promise.all([unregisterModels(), unregisterStream()])
-    }
-  }, `${ENTRY_ID}: routes`)
+      handle: (request, { signal }) => handlers.stream(request, signal),
+    },
+  ], { description: `${ENTRY_ID}: routes` })
 }
