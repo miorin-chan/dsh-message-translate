@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5 — 2026-12-26
+
+- Support the DSH 0.4.0 release line.
+
 ## 0.1.4 — 2026-12-22
 
 - Translate messages in read-only archives opened by **View archived chats**.

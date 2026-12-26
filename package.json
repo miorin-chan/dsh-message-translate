@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-message-translate",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "MIT",
   "description": "Adds a Translate action under each message; streams Markdown translations using the LLM already configured in DSH.",
   "type": "module",
