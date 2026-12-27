@@ -88,7 +88,7 @@ export const STYLES = `
 }
 .dshmt-host-user > .dshmt-card {
   width: fit-content;
-  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.82), 100%);
+  max-width: 82%;
 }
 .dshmt-card {
   box-sizing: border-box;
