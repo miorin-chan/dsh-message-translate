@@ -47,7 +47,7 @@ export interface SettingsInjected {
 type SettingsProps = PluginConfigViewProps & InjectFace<SettingsInjected> & PropsLocale<typeof ENTRY_ID>
 
 const EXTRA_STYLES = `
-.dshmt-select-trigger {
+.dshmt-select-trigger.dshmt-select-trigger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
