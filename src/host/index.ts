@@ -15,6 +15,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 // Bundled from @deepseek-ai/schemastery 3.19.0, src/index.ts (object, string).
 import z from '@deepseek-ai/schemastery'
 import { registerFetchRoutes } from '@miorin/dsh-http-bridge/host'
+import { disableAutoSettingsForm, readVolatile } from '@miorin/dsh-plugin-knobs-ui/host'
 import {
   DEFAULT_CONFIG,
   ENTRY_ID,
@@ -45,16 +46,8 @@ export const Config = z.object({
   targetLanguage: z.string().default(DEFAULT_CONFIG.targetLanguage).volatile(),
 })
 
-function readVolatile(field: Volatile<string> | string | undefined, fallback: string): string {
-  if (typeof field === 'string') return field
-  if (field !== undefined && typeof field.get === 'function') return field.get()
-  return fallback
-}
-
 export function apply(ctx: Context, config?: HostConfig): void {
-  ctx.inject(['settings'], (scope) => {
-    scope.effect(() => scope.settings.configure({ auto: false }, ctx.fiber))
-  })
+  disableAutoSettingsForm(ctx)
 
   const handlers = createTranslateHandlers({
     llm: ctx.llm as unknown as LlmServiceLike,

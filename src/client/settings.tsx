@@ -4,7 +4,7 @@
  * and `StateDot` with `@miorin/dsh-plugin-knobs-ui`.
  */
 
-import { useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import {
   Button,
   IconChevronDownOutlineRegular,
@@ -20,9 +20,8 @@ import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   KnobRow,
   KnobsPanel,
-  knobsFeedbackKey,
-  knobsFeedbackTone,
-  useKnobSave,
+  useKnobConfigForm,
+  useKnobField,
 } from '@miorin/dsh-plugin-knobs-ui'
 import {
   DEFAULT_CONFIG,
@@ -131,10 +130,7 @@ function buildTargetMenuItems(uiLocale: string, autoLabel: string, currentTarget
 }
 
 function SettingsFormBody({ form, activeLocale, t }: Omit<SettingsProps, 'view' | 'form'> & SettingsInjected) {
-  const subscribe = useCallback((listener: () => void) => form.subscribe(listener), [form])
-  const getSnapshot = useCallback(() => form.getSnapshot(), [form])
-  const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
-  const { status, value, writable } = snapshot
+  const { status, value, writable } = useKnobConfigForm(form)
   const uiLocale = activeLocale()
 
   const [catalog, setCatalog] = useState<ModelsCatalogResponse | null>(null)
@@ -154,44 +150,37 @@ function SettingsFormBody({ form, activeLocale, t }: Omit<SettingsProps, 'view' 
     return () => { controller.abort() }
   }, [])
 
-  const saveModel = useKnobSave<string>(next => form.set('model', next))
-  const saveTarget = useKnobSave<string>(next => form.set('targetLanguage', next))
-
   const configuredModel = value?.model ?? DEFAULT_CONFIG.model
-  const activeModel = saveModel.pending ?? configuredModel
-
   const configuredTarget = value?.targetLanguage ?? DEFAULT_CONFIG.targetLanguage
   const normalizedTarget = configuredTarget === '' ? 'auto' : configuredTarget
-  const activeTarget = saveTarget.pending ?? normalizedTarget
 
-  const canEdit = status === 'ready' && writable
-  const modelBusy = saveModel.pending !== undefined || status === 'loading'
-  const targetBusy = saveTarget.pending !== undefined || status === 'loading'
-
-  const modelFeedback = knobsFeedbackKey({
+  const modelField = useKnobField({
+    value: configuredModel,
     status,
     writable,
-    saving: saveModel.pending !== undefined,
-    failed: saveModel.failed,
+    save: next => form.set('model', next),
   })
-  const targetFeedback = knobsFeedbackKey({
+  const targetField = useKnobField({
+    value: normalizedTarget,
     status,
     writable,
-    saving: saveTarget.pending !== undefined,
-    failed: saveTarget.failed,
+    save: next => form.set('targetLanguage', next),
   })
+
+  const modelFeedback = modelField.rowFeedback(t, `${modelId}-status`)
+  const targetFeedback = targetField.rowFeedback(t, `${targetId}-status`)
 
   const modelMenuItems = useMemo(
-    () => buildModelMenuItems(catalog, activeModel, t('modelAuto')),
-    [catalog, activeModel, t],
+    () => buildModelMenuItems(catalog, modelField.value, t('modelAuto')),
+    [catalog, modelField.value, t],
   )
   const targetMenuItems = useMemo(
-    () => buildTargetMenuItems(uiLocale, t('targetAuto'), activeTarget),
-    [uiLocale, t, activeTarget],
+    () => buildTargetMenuItems(uiLocale, t('targetAuto'), targetField.value),
+    [uiLocale, t, targetField.value],
   )
 
-  const modelLabel = modelDisplayLabel(activeModel, catalog, t('modelAuto'))
-  const modelDescription = activeModel === ''
+  const modelLabel = modelDisplayLabel(modelField.value, catalog, t('modelAuto'))
+  const modelDescription = modelField.value === ''
     ? (catalog?.defaultRoute
       ? t('modelHintAuto', { model: catalog.defaultRoute.modelName })
       : t('modelHintNoDefault'))
@@ -200,10 +189,10 @@ function SettingsFormBody({ form, activeLocale, t }: Omit<SettingsProps, 'view' 
   const primaryLanguage = normalizeLanguageCode(uiLocale)
   const secondaryLanguage = secondaryLanguageFor(primaryLanguage)
   const secondaryName = displayLanguageName(secondaryLanguage, uiLocale)
-  const targetLabel = activeTarget === 'auto'
+  const targetLabel = targetField.value === 'auto'
     ? t('targetAuto')
-    : displayLanguageName(activeTarget, uiLocale)
-  const targetDescription = activeTarget === 'auto'
+    : displayLanguageName(targetField.value, uiLocale)
+  const targetDescription = targetField.value === 'auto'
     ? t('targetHintAuto', { secondary: secondaryName })
     : t('targetHintFixed', { language: targetLabel })
 
@@ -215,16 +204,14 @@ function SettingsFormBody({ form, activeLocale, t }: Omit<SettingsProps, 'view' 
       data-dsh-message-translate-settings=""
     >
       <KnobRow
-        aria-busy={modelBusy || undefined}
+        aria-busy={modelField.busy || undefined}
         icon={<IconLayersOutlineMedium size={16} />}
         title={t('modelLabel')}
         titleFor={modelId}
-        indicator={modelBusy && <StateDot state="ongoing" size={12} />}
+        indicator={modelField.busy && <StateDot state="ongoing" size={12} />}
         description={modelDescription}
         descriptionId={`${modelId}-help`}
-        feedback={modelFeedback === undefined
-          ? undefined
-          : { id: `${modelId}-status`, text: t(modelFeedback), tone: knobsFeedbackTone(modelFeedback) }}
+        feedback={modelFeedback}
         control={
           <Menu
             open={modelOpen}
@@ -232,12 +219,11 @@ function SettingsFormBody({ form, activeLocale, t }: Omit<SettingsProps, 'view' 
             portal
             align="end"
             autoFocus
-            selectedId={activeModel}
+            selectedId={modelField.value}
             items={modelMenuItems}
             onSelect={(next) => {
               setModelOpen(false)
-              if (!canEdit || next === configuredModel) return
-              void saveModel.commit(next)
+              void modelField.commit(next)
             }}
             anchor={
               <Button
@@ -245,7 +231,7 @@ function SettingsFormBody({ form, activeLocale, t }: Omit<SettingsProps, 'view' 
                 variant="outline"
                 size="sm"
                 className="dshmt-select-trigger"
-                disabled={!canEdit}
+                disabled={!modelField.canEdit}
                 aria-haspopup="menu"
                 aria-expanded={modelOpen}
                 aria-describedby={`${modelId}-help${modelFeedback === undefined ? '' : ` ${modelId}-status`}`}
@@ -259,16 +245,14 @@ function SettingsFormBody({ form, activeLocale, t }: Omit<SettingsProps, 'view' 
         }
       />
       <KnobRow
-        aria-busy={targetBusy || undefined}
+        aria-busy={targetField.busy || undefined}
         icon={<IconGlobeOutlineMedium size={16} />}
         title={t('targetLabel')}
         titleFor={targetId}
-        indicator={targetBusy && <StateDot state="ongoing" size={12} />}
+        indicator={targetField.busy && <StateDot state="ongoing" size={12} />}
         description={targetDescription}
         descriptionId={`${targetId}-help`}
-        feedback={targetFeedback === undefined
-          ? undefined
-          : { id: `${targetId}-status`, text: t(targetFeedback), tone: knobsFeedbackTone(targetFeedback) }}
+        feedback={targetFeedback}
         control={
           <Menu
             open={targetOpen}
@@ -276,12 +260,11 @@ function SettingsFormBody({ form, activeLocale, t }: Omit<SettingsProps, 'view' 
             portal
             align="end"
             autoFocus
-            selectedId={activeTarget}
+            selectedId={targetField.value}
             items={targetMenuItems}
             onSelect={(next) => {
               setTargetOpen(false)
-              if (!canEdit || next === normalizedTarget) return
-              void saveTarget.commit(next)
+              void targetField.commit(next)
             }}
             anchor={
               <Button
@@ -289,7 +272,7 @@ function SettingsFormBody({ form, activeLocale, t }: Omit<SettingsProps, 'view' 
                 variant="outline"
                 size="sm"
                 className="dshmt-select-trigger"
-                disabled={!canEdit}
+                disabled={!targetField.canEdit}
                 aria-haspopup="menu"
                 aria-expanded={targetOpen}
                 aria-describedby={`${targetId}-help${targetFeedback === undefined ? '' : ` ${targetId}-status`}`}
