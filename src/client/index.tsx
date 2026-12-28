@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { mountPluginStyle } from '@miorin/dsh-client-micro-ui/style'
 import { DEFAULT_CONFIG, ENTRY_ID, PACKAGE_NAME } from '../lib/protocol.js'
 import type { TranslateConfig } from '../lib/protocol.js'
 import { labels, namespace } from './labels.js'
@@ -41,13 +42,7 @@ function normalizeConfig(form: ConfigForm<TranslateConfig> | undefined): Transla
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(namespace, labels), 'dsh-message-translate: locale')
 
-  ctx.effect(() => {
-    const element = document.createElement('style')
-    element.dataset.plugin = namespace
-    element.textContent = STYLES
-    document.head.appendChild(element)
-    return () => element.remove()
-  }, 'dsh-message-translate: styles')
+  ctx.effect(() => mountPluginStyle(namespace, STYLES), 'dsh-message-translate: styles')
 
   let configForm: ConfigForm<TranslateConfig> | undefined
   let currentConfig: TranslateConfig = DEFAULT_CONFIG
