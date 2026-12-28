@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6 — 2026-12-28
+
+- Limit translations of user messages to 82% of the available width so they fit narrow chats.
+
 ## 0.1.5 — 2026-12-26
 
 - Support the DSH 0.4.0 release line.
