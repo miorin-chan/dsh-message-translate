@@ -3,9 +3,25 @@
   "owner": "@miorin/dsh-message-translate",
   "items": [
     {
-      "id": "detail",
-      "control": "detail",
-      "group": "@miorin/dsh-atlas-profile#input",
+      "id": "enabled",
+      "control": "switch",
+      "group": "@miorin/dsh-atlas-profile#writing",
+      "surface": [
+        "chat"
+      ],
+      "keywords": {
+        "en": [
+          "translate",
+          "bilingual",
+          "language"
+        ],
+        "zh": [
+          "翻译",
+          "双语",
+          "外语",
+          "译文"
+        ]
+      },
       "title": {
         "de": "Nachrichtenübersetzung",
         "en": "Message translation",
@@ -15,7 +31,41 @@
         "pt": "Tradução de mensagens",
         "ru": "Перевод сообщений",
         "zh": "消息翻译"
-      }
+      },
+      "options": [
+        {
+          "id": "on",
+          "label": {
+            "de": "Ein",
+            "en": "On",
+            "es": "Activado",
+            "fr": "Activé",
+            "ja": "オン",
+            "pt": "Ativado",
+            "ru": "Вкл.",
+            "zh": "开启"
+          },
+          "target": {
+            "enabled": true
+          }
+        },
+        {
+          "id": "off",
+          "label": {
+            "de": "Aus",
+            "en": "Off",
+            "es": "Desactivado",
+            "fr": "Désactivé",
+            "ja": "オフ",
+            "pt": "Desativado",
+            "ru": "Выкл.",
+            "zh": "关闭"
+          },
+          "target": {
+            "enabled": false
+          }
+        }
+      ]
     }
   ]
 }
