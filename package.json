@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-message-translate",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "license": "MIT",
   "description": "Adds a Translate action under each message; streams Markdown translations using the LLM already configured in DSH.",
   "type": "module",
@@ -80,7 +80,7 @@
     "@deepseek-ai/dsh-llm": "0.4.0-rc.1",
     "@deepseek-ai/dsh-settings": "0.4.0-rc.1",
     "@deepseek-ai/schemastery": "3.21.0",
-    "@miorin/dsh-client-micro-ui": "link:../../packages/dsh-client-micro-ui",
+    "@miorin/dsh-client-micro-ui": "0.1.2",
     "@miorin/dsh-http-bridge": "0.1.0",
     "@miorin/dsh-plugin-knobs-ui": "0.1.5",
     "@miorin/dsh-plugin-test-kit": "0.1.1",

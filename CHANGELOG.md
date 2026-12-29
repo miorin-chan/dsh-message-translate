@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.7 — 2026-12-29
+
+- Expose switch control in atlas settings.
+- Adopt shared portal and style primitives.
+
 ## 0.1.6 — 2026-12-28
 
 - Limit translations of user messages to 82% of the available width so they fit narrow chats.
