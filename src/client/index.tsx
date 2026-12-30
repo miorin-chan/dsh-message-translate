@@ -20,7 +20,9 @@ import { TranslateSettings } from './settings.js'
 import { AssistantTranslateAction, STYLES, UserTranslateSeat } from './ui.js'
 
 /** Services this Client half needs before `apply` runs. */
-export const inject = ['slots', 'locale']
+export const inject = ['slots', 'locale'] satisfies (keyof Context)[]
+
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect' | 'inject'>
 
 const CONFIG_SLOT = 'plugins.bundle.config'
 
@@ -39,7 +41,7 @@ function normalizeConfig(form: ConfigForm<TranslateConfig> | undefined): Transla
  * Register the stylesheet, locale dictionary, message action seats, and
  * detail-page settings panel (when `configForms` is available).
  */
-export function apply(ctx: Context): void {
+export function apply(ctx: PluginContext): void {
   ctx.effect(() => ctx.locale.register(namespace, labels), 'dsh-message-translate: locale')
 
   ctx.effect(() => mountPluginStyle(namespace, STYLES), 'dsh-message-translate: styles')
@@ -61,7 +63,8 @@ export function apply(ctx: Context): void {
   }
   const getConfig = (): TranslateConfig => currentConfig
 
-  ctx.inject(['slots', 'locale', 'configForms'], (scope) => {
+  const settingsServices = ['slots', 'locale', 'configForms'] satisfies (keyof Context)[]
+  ctx.inject(settingsServices, (scope: Pick<Context, (typeof settingsServices)[number] | 'effect'>) => {
     const form = scope.configForms.get<TranslateConfig>(ENTRY_ID)
     configForm = form
     refreshConfig()

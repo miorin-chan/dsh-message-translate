@@ -39,14 +39,16 @@ export interface HostConfig {
   readonly targetLanguage?: Volatile<string> | string
 }
 
-export const inject = ['connection', 'llm']
+export const inject = ['connection', 'llm'] satisfies (keyof Context)[]
+
+type PluginContext = Pick<Context, (typeof inject)[number] | 'effect' | 'fiber' | 'get' | 'inject'>
 
 export const Config = z.object({
   model: z.string().default(DEFAULT_CONFIG.model).volatile(),
   targetLanguage: z.string().default(DEFAULT_CONFIG.targetLanguage).volatile(),
 })
 
-export function apply(ctx: Context, config?: HostConfig): void {
+export function apply(ctx: PluginContext, config?: HostConfig): void {
   disableAutoSettingsForm(ctx)
 
   const handlers = createTranslateHandlers({
